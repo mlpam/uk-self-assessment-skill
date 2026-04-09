@@ -183,6 +183,11 @@ def calculate_income_tax(non_savings: float, savings: float, dividends: float, r
 
     taxable_dividends = max(0, dividends - remaining_pa)
 
+    # Higher rate band width: from end of basic rate band to additional rate floor.
+    # When PA is tapered, the higher rate band widens because more gross income
+    # falls between the basic rate limit and the additional rate threshold.
+    higher_rate_band_width = max(0, rates["additional_rate_floor"] - personal_allowance - extended_basic_limit)
+
     # ─── Non-savings income tax ───
     ns_tax = 0
     ns_basic = 0
@@ -200,8 +205,7 @@ def calculate_income_tax(non_savings: float, savings: float, dividends: float, r
         # Higher rate
         remaining = taxable_non_savings - basic_amount
         if remaining > 0:
-            higher_limit = rates["additional_rate_floor"] - rates["personal_allowance"] - extended_basic_limit
-            higher_amount = min(remaining, max(0, higher_limit))
+            higher_amount = min(remaining, higher_rate_band_width)
             ns_higher = higher_amount
             ns_tax += higher_amount * rates["higher_rate"]
 
@@ -225,7 +229,7 @@ def calculate_income_tax(non_savings: float, savings: float, dividends: float, r
     total_taxable = taxable_non_savings + taxable_savings + taxable_dividends
     if total_taxable <= extended_basic_limit:
         psa = rates["psa_basic"]
-    elif total_taxable <= (rates["additional_rate_floor"] - rates["personal_allowance"]):
+    elif total_taxable <= (extended_basic_limit + higher_rate_band_width):
         psa = rates["psa_higher"]
     else:
         psa = rates["psa_additional"]
@@ -253,10 +257,9 @@ def calculate_income_tax(non_savings: float, savings: float, dividends: float, r
 
         # Higher rate
         if remaining_savings > 0:
-            higher_limit = rates["additional_rate_floor"] - rates["personal_allowance"] - extended_basic_limit
             # Adjust for non-savings that already used higher band
             higher_used_by_ns = max(0, taxable_non_savings - extended_basic_limit)
-            higher_remaining = max(0, higher_limit - higher_used_by_ns)
+            higher_remaining = max(0, higher_rate_band_width - higher_used_by_ns)
             sav_higher_amount = min(remaining_savings, higher_remaining)
             sav_higher = sav_higher_amount
             sav_tax += sav_higher_amount * rates["higher_rate"]
@@ -294,7 +297,7 @@ def calculate_income_tax(non_savings: float, savings: float, dividends: float, r
 
         # Higher rate
         if remaining_divs > 0:
-            higher_ceiling = rates["additional_rate_floor"] - rates["personal_allowance"]
+            higher_ceiling = extended_basic_limit + higher_rate_band_width
             higher_remaining = max(0, higher_ceiling - total_band_used)
             div_higher_amount = min(remaining_divs, higher_remaining)
             div_higher = div_higher_amount
@@ -621,8 +624,8 @@ def calculate_tax(data: dict) -> dict:
     amount_owed = round_tax(total_tax_due - tax_already_paid)
 
     # ─── Payment on account ───
-    sa_liability_for_poa = round_tax(total_tax_due - total_employment_tax)  # SA liability excluding PAYE
-    poa = calculate_payment_on_account(sa_liability_for_poa, 0)  # POA based on SA-only liability
+    # POA is based on total SA liability, with the 80% test comparing PAYE to total
+    poa = calculate_payment_on_account(total_tax_due, tax_already_paid)
 
     # ─── Build result ───
     result = {
