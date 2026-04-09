@@ -379,9 +379,10 @@ class TestPaymentOnAccount:
 
     def test_required_under_80pc_at_source(self):
         # £10,000 total, £7,000 from PAYE = 70% → POA required
+        # Net liability = £3,000, each POA = £1,500
         result = calculate_payment_on_account(10000, 7000)
         assert result["poa_required"] is True
-        assert result["each_payment"] == pytest.approx(5000)
+        assert result["each_payment"] == pytest.approx(1500)
 
     def test_exactly_80pc(self):
         result = calculate_payment_on_account(10000, 8000)

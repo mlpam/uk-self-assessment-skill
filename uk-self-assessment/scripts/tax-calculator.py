@@ -489,22 +489,26 @@ def calculate_child_benefit_charge(adjusted_net_income: float, num_children: int
 
 
 def calculate_payment_on_account(sa_liability: float, tax_deducted_at_source: float) -> dict:
-    """Calculate payments on account for next year."""
-    # POA required if SA liability > £1,000 AND less than 80% was deducted at source
-    total_liability = sa_liability
-    if total_liability <= 1000:
-        return {"poa_required": False, "each_payment": 0, "reason": "Liability is £1,000 or less"}
+    """Calculate payments on account for next year.
 
-    source_percentage = (tax_deducted_at_source / total_liability * 100) if total_liability > 0 else 100
+    POA is based on the NET liability (total minus tax already collected at source).
+    Required if net liability > £1,000 AND less than 80% was deducted at source.
+    Each POA = half the net liability.
+    """
+    net_liability = max(0, sa_liability - tax_deducted_at_source)
+    if net_liability <= 1000:
+        return {"poa_required": False, "each_payment": 0, "reason": "Net liability is £1,000 or less"}
+
+    source_percentage = (tax_deducted_at_source / sa_liability * 100) if sa_liability > 0 else 100
     if source_percentage >= 80:
         return {"poa_required": False, "each_payment": 0, "reason": "80% or more was deducted at source"}
 
-    each_payment = round_tax(total_liability / 2)
+    each_payment = round_tax(net_liability / 2)
     return {
         "poa_required": True,
         "each_payment": each_payment,
-        "total_poa": round_tax(total_liability),
-        "reason": f"SA liability of £{total_liability:,.2f} with {source_percentage:.1f}% deducted at source",
+        "total_poa": round_tax(net_liability),
+        "reason": f"SA liability of £{sa_liability:,.2f} with {source_percentage:.1f}% deducted at source (net: £{net_liability:,.2f})",
     }
 
 
@@ -666,12 +670,18 @@ def calculate_tax(data: dict) -> dict:
 
 
 def main():
-    # Read input
-    if len(sys.argv) > 1:
-        with open(sys.argv[1], "r") as f:
-            data = json.load(f)
-    else:
-        data = json.load(sys.stdin)
+    try:
+        if len(sys.argv) > 1:
+            with open(sys.argv[1], "r") as f:
+                data = json.load(f)
+        else:
+            data = json.load(sys.stdin)
+    except json.JSONDecodeError as e:
+        print(json.dumps({"error": f"Invalid JSON input: {e}"}), file=sys.stderr)
+        sys.exit(1)
+    except FileNotFoundError:
+        print(json.dumps({"error": f"File not found: {sys.argv[1]}"}), file=sys.stderr)
+        sys.exit(1)
 
     result = calculate_tax(data)
     print(json.dumps(result, indent=2))
